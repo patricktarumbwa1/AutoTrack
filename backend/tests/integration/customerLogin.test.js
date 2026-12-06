@@ -1,4 +1,5 @@
 import request from 'supertest';
+import mongoose from 'mongoose';
 import { createApp } from '../../src/app.js';
 import { connectTestDb, clearTestDb, closeTestDb } from '../helpers/testDb.js';
 import { createCustomer, createMechanic, mechanicCredentials } from '../helpers/fixtures.js';
@@ -129,4 +130,26 @@ describe('customer and mechanic logins stay separate', () => {
 
     expect(res.status).toBe(403);
   });
+});
+
+describe('customer self-registration', () => {
+  const signup = {
+    name: 'Self Signup',
+    email: 'self.signup@autotrack.test',
+    password: 'my-own-password',
+  };
+
+  it.each([['/api/auth/customer/register'], ['/api/customers']])(
+    'an anonymous POST to %s is rejected and creates no customer',
+    async (path) => {
+      const res = await request(app).post(path).send(signup);
+
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBeLessThan(500);
+      const created = await mongoose.connection
+        .collection('customers')
+        .countDocuments({ email: signup.email });
+      expect(created).toBe(0);
+    },
+  );
 });
