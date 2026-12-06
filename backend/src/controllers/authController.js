@@ -8,6 +8,7 @@ export async function mechanicLogin(req, res) {
 }
 
 export async function customerLogin(req, res) {
-  const result = await loginCustomer(req.body);
+  const credentials = requireStrings(req.body, ['email', 'password']);
+  const result = await loginCustomer(credentials);
   res.json(result);
 }
