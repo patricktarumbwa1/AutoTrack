@@ -26,8 +26,13 @@ export async function loginMechanic({ email, password }) {
   };
 }
 
-export async function loginCustomer({ email }) {
-  const customer = await Customer.findOne({ email });
+export async function loginCustomer({ email, password }) {
+  const customer = await Customer.findOne({ email }).select('+passwordHash');
+
+  const passwordMatches = customer && (await bcrypt.compare(password, customer.passwordHash));
+  if (!passwordMatches) {
+    throw new AppError(INVALID_CREDENTIALS, 401);
+  }
 
   const id = customer._id.toString();
   const token = signAccessToken({ sub: id, role: customer.role });
