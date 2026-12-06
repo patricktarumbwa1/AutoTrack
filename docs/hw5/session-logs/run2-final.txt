@@ -1,0 +1,731 @@
+ ▐▛███▛█   Claude Code v2.1.331
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~\projects\AutoTrack
+
+‼ Your login expires in 1 day · run /login to renew
+
+> /clear                                                                        
+
+> /add-feature US-02                                                            
+
+● I'll start with Phase 1 (Explore) for US-02, customer login.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Let me confirm the baseline suite is green before planning.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Phase 1: Explore
+
+  US-02, customer login: As a customer, I want to log in so that I can check my
+  repair status.
+
+  Acceptance criteria (testable):
+  1. AC1: Valid customer credentials on POST /api/auth/customer/login return
+     200, a JWT with sub = customer id and role: 'customer', and a profile { id,
+     name }. The password hash is never included.
+  2. AC2: A wrong password and an unknown email both return the same 401 Invalid
+     email or password, with no token.
+  3. AC3: Malformed input (missing or non-string fields, or { $ne: null }
+     injection) returns 400 with no token.
+  4. AC4: Roles stay separate. A mechanic's credentials fail on the customer
+     endpoint and a customer's fail on the mechanic endpoint, both with 401. A
+     token from a customer login is refused by a mechanic-only endpoint (POST 
+     /api/vehicles → 403).
+  5. AC5: Customers can't create their own accounts: there is no public
+     registration route (POST /api/auth/customer/register → 404).
+
+  What exists:
+  - Model: Customer already has email (unique, lowercased), passwordHash
+    (select: false), and role: 'customer'.
+  - Mechanic login (US-01): authService.loginMechanic →
+    authController.mechanicLogin → authRoutes at /api/auth. It already has
+    requireStrings validation, a no-enumeration 401, and signAccessToken.
+  - Middleware: requireAuth and requireRole are in place. Vehicle routes require
+    the mechanic role.
+  - Test helpers: the createCustomer fixture inserts a bcrypt-hashed password
+    (default customer-password).
+  - Baseline: 63/63 backend tests pass.
+
+  What's missing: loginCustomer in the service, the controller handler, and the
+  /customer/login route.
+
+  No open question blocks this. PRD §12 doesn't say how a customer account gets
+  its password, but this story only logs in existing accounts. Tests create
+  accounts through fixtures, and I won't build anything that creates accounts.
+
+  Phase 2: Plan
+
+  Tests (red commit):
+  - backend/tests/unit/authService.test.js: add a loginCustomer block covering
+    the token payload (AC1), the profile without the hash (AC1), wrong password
+    → 401, and unknown email → the same 401 (AC2).
+  - backend/tests/integration/customerLogin.test.js (new):
+    - AC1: 200 with token and profile; the hash never appears in the response.
+    - AC2: two 401 cases with identical bodies.
+    - AC3: it.each 400 cases plus the operator-injection case.
+    - AC4: mechanic credentials on the customer endpoint → 401; customer
+      credentials on the mechanic endpoint → 401; the token from a customer
+      login used on POST /api/vehicles → 403.
+    - AC5: POST /api/auth/customer/register → 404.
+
+    Some AC4 and AC5 tests will already pass at red, because the collections are
+    separate and no register route exists. They're guard rails, and I'll mark
+    which ones in the commit.
+
+  Implementation (green commit):
+  - backend/src/services/authService.js: add loginCustomer({ email, password })
+    returning { token, customer: { id, name } }.
+  - backend/src/controllers/authController.js: add customerLogin, using the same
+    requireStrings validation.
+  - backend/src/routes/authRoutes.js: add router.post('/customer/login', 
+    customerLogin).
+
+  Refactor (only if it reads better): pull the shared "find by email, compare
+  with bcrypt, sign token" logic into one private helper used by both login
+  functions.
+
+  Access rule:
+  - The endpoint is public, but it only authenticates accounts in the customers
+    collection. A session from it carries role: 'customer' and the customer's
+    own id.
+  - That token must not pass any mechanic-only guard.
+  - Customers get no route to create or change an account. Read-only scoping by
+    customer id (/api/me/*) belongs to US-06.
+
+  Scope: backend only, matching US-01. The frontend customer login page would be
+  a follow-up.
+
+  Commits: I'll use the (US-02) suffix like the US-04 work, plus a plan file in
+  docs/plans/ and a session log, on a branch feature/<issue#>-customer-login.
+
+  Before I write code:
+  1. Is there a GitHub issue number for US-02 to use in the branch name and
+     commits? If not, I'll use feature/us02-customer-login and (US-02).
+  2. Do you approve this plan, including keeping it backend only?
+
+✻ Cooked for 1m 34s · done 10:35 AM
+
+> There's no GitHub issue for US-02, so use feature/us02-customer-login and     
+  (US-02) in commits. The plan is approved with one change: follow the skill    
+  and do a separate red, green, and refactor (if needed) cycle for each         
+  acceptance criterion, instead of one red commit and one green commit for      
+  everything. Backend only is fine.                                             
+
+● Starting on the branch, then AC1.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● AC1, red. These are the tests for a valid login.
+
+● Write(backend\tests\integration\customerLogin.test.js)
+  ⎿  Wrote 43 lines to backend\tests\integration\customerLogin.test.js
+      1 import request from 'supertest';
+      2 import { createApp } from '../../src/app.js';
+      3 import { connectTestDb, clearTestDb, closeTestDb } from '../helpe
+        rs/testDb.js';
+      4 import { createCustomer } from '../helpers/fixtures.js';
+      5 
+      6 const LOGIN_PATH = '/api/auth/customer/login';
+      7 const CUSTOMER_PASSWORD = 'customer-password';
+      8 
+      9 let app;
+     … +34 lines (ctrl+o to expand)
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+● Prettier flagged every file, which points to a setup problem rather than my
+  changes. I'll check from the repo root.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The CRLF/LF mismatch from core.autocrlf=true predates this feature, so I'm
+  running the formatting check with --end-of-line auto instead. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Both new tests fail as expected, since loginCustomer doesn't exist and the
+  route returns 404. A missing export breaks the unit file at this commit, so
+  I'm committing the red tests now. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I've got AC1 passing with only the minimal code, and the password check and
+  input validation are deferred to AC2 and AC3, each starting with a red test on
+  this feature branch. · summary
+
+● Bash(cd /c/Users/tarum/projects/AutoTrack/backend && python - <<'EOF'
+      p='src/services/authService.js'…)
+  ⎿  Test Suites: 7 passed, 7 total
+     Tests:       67 passed, 67 total
+  ⎿  Updated backend\src\controllers\authController.js +6 -1
+      1 -import { loginMechanic } from '../services/authService.js';     
+      1 +import { loginCustomer, loginMechanic } from '../services/authSe
+        +rvice.js';                                                      
+      2  import { requireStrings } from '../utils/validate.js';
+      3 
+      4  export async function mechanicLogin(req, res) {
+     ...
+       6    const result = await loginMechanic(credentials);
+       7    res.json(result);
+       8  }
+       9 +                                                               
+      10 +export async function customerLogin(req, res) {                
+      11 +  const result = await loginCustomer(req.body);                
+      12 +  res.json(result);                                            
+      13 +}                                                              
+  ⎿  Updated backend\src\routes\authRoutes.js +2 -1
+      1  import { Router } from 'express';
+      2 -import { mechanicLogin } from '../controllers/authController.js'
+        -;                                                               
+      2 +import { customerLogin, mechanicLogin } from '../controllers/aut
+        +hController.js';                                                
+      3 
+      4  const router = Router();
+      5 
+      6  router.post('/mechanic/login', mechanicLogin);
+      7 +router.post('/customer/login', customerLogin);                  
+      8 
+      9  export default router;
+  ⎿  Updated backend\src\services\authService.js +13
+      1  import bcrypt from 'bcrypt';
+      2 +import { Customer } from '../models/Customer.js';               
+      3  import { Mechanic } from '../models/Mechanic.js';
+      4  import { AppError } from '../utils/AppError.js';
+      5  import { signAccessToken } from '../utils/jwt.js';
+     ...
+      25      mechanic: { id, name: mechanic.name, position: mechanic.pos
+          ition },
+      26    };
+      27  }
+      28 +                                                               
+      29 +export async function loginCustomer({ email }) {               
+      30 +  const customer = await Customer.findOne({ email });          
+      31 +                                                               
+      32 +  const id = customer._id.toString();                          
+      33 +  const token = signAccessToken({ sub: id, role: customer.role 
+         +});                                                            
+      34 +                                                               
+      35 +  return {                                                     
+      36 +    token,                                                     
+      37 +    customer: { id, name: customer.name },                     
+      38 +  };                                                           
+      39 +}                                                              
+  ⎿  (timeout 5m)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● AC1 needs no refactor yet; the duplication with mechanic login only appears
+  once AC2 adds the bcrypt check.
+
+  AC2, red. Wrong password and unknown email:
+
+● Bash(cd /c/Users/tarum/projects/AutoTrack/backend && python - <<'EOF'
+      p='tests/integration/customerLogin.test.js'…)
+  ⎿      Received promise resolved instead of rejected
+         - Expected  - 4
+         + Received  + 1
+     … +7 lines (ctrl+o to expand)
+  ⎿  Updated backend\tests\integration\customerLogin.test.js +66 -43
+       1 -import request from 'supertest';                               
+       2 -import { createApp } from '../../src/app.js';                  
+       3 -import { connectTestDb, clearTestDb, closeTestDb } from '../hel
+         -pers/testDb.js';                                               
+       4 -import { createCustomer } from '../helpers/fixtures.js';       
+       5 -                                                               
+       6 -const LOGIN_PATH = '/api/auth/customer/login';                 
+       7 -const CUSTOMER_PASSWORD = 'customer-password';                 
+       8 -                                                               
+       9 -let app;                                                       
+      10 -                                                               
+      11 -beforeAll(async () => {                                        
+      12 -  await connectTestDb();                                       
+      13 -  app = createApp();                                           
+      14 -});                                                            
+      15 -afterEach(clearTestDb);                                        
+      16 -afterAll(closeTestDb);                                         
+      17 -                                                               
+      18 -describe('POST /api/auth/customer/login', () => {              
+      19 -  it('returns 200 with a token and customer profile for valid c
+         -redentials', async () => {                                     
+      20 -    const customer = await createCustomer({ password: CUSTOMER_
+         -PASSWORD });                                                   
+      21 -                                                               
+      22 -    const res = await request(app)                             
+      23 -      .post(LOGIN_PATH)                                        
+      24 -      .send({ email: customer.email, password: CUSTOMER_PASSWOR
+         -D });                                                          
+      25 -                                                               
+      26 -    expect(res.status).toBe(200);                              
+      27 -    expect(typeof res.body.token).toBe('string');              
+      28 -    expect(res.body.customer).toEqual({ id: customer._id.toStri
+         -ng(), name: customer.name });                                  
+      29 -  });                                                          
+      30 -                                                               
+      31 -  it('never exposes the password hash', async () => {          
+      32 -    const customer = await createCustomer({ password: CUSTOMER_
+         -PASSWORD });                                                   
+      33 -                                                               
+      34 -    const res = await request(app)                             
+      35 -      .post(LOGIN_PATH)                                        
+      36 -      .send({ email: customer.email, password: CUSTOMER_PASSWOR
+         -D });                                                          
+      37 -                                                               
+      38 -    expect(res.status).toBe(200);                              
+      39 -    const body = JSON.stringify(res.body);                     
+      40 -    expect(body).not.toContain('passwordHash');                
+     … +69 lines (ctrl+o to expand)
+  ⎿  Updated backend\tests\unit\authService.test.js +16
+      69 
+      70      expect(result.customer).toEqual({ id: customer._id.toString
+          (), name: customer.name });
+      71    });
+      72 +                                                               
+      73 +  it('rejects a wrong password with a 401', async () => {      
+      74 +    const customer = await createCustomer({ password });       
+      75 +                                                               
+      76 +    await expect(                                              
+      77 +      loginCustomer({ email: customer.email, password: 'wrong-p
+         +assword' }),                                                   
+      78 +    ).rejects.toMatchObject(INVALID_CREDENTIALS);              
+      79 +  });                                                          
+      80 +                                                               
+      81 +  it('rejects an unknown email with the same 401 as a wrong pas
+         +sword', async () => {                                          
+      82 +    await createCustomer({ password });                        
+      83 +                                                               
+      84 +    await expect(loginCustomer({ email: 'nobody@autotrack.test'
+         +, password })).rejects.toMatchObject(                          
+      85 +      INVALID_CREDENTIALS,                                     
+      86 +    );                                                         
+      87 +  });                                                          
+      88  });
+  ⎿  (timeout 3m)
+
+● All four tests fail as expected: a wrong password returns 200 and an unknown
+  email returns 500. Next I'll confirm the diff contains only the additions,
+  since Prettier reformatted both files, and then commit. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● AC2, green. This adds the bcrypt check and the shared 401.
+
+● Bash(cd /c/Users/tarum/projects/AutoTrack/backend && python - <<'EOF'
+      p='src/services/authService.js'…)
+  ⎿  Test Suites: 2 failed, 5 passed, 7 total
+     Tests:       5 failed, 66 passed, 71 total
+  ⎿  Updated backend\src\services\authService.js +7 -2
+      26    };
+      27  }
+      28 
+      29 -export async function loginCustomer({ email }) {               
+      30 -  const customer = await Customer.findOne({ email });          
+      29 +export async function loginCustomer({ email, password }) {     
+      30 +  const customer = await Customer.findOne({ email }).select('+p
+         +asswordHash');                                                 
+      31 +                                                               
+      32 +  const passwordMatches = customer && (await bcrypt.compare(pas
+         +sword, customer.passwordHash));                                
+      33 +  if (!passwordMatches) {                                      
+      34 +    throw new AppError(INVALID_CREDENTIALS, 401);              
+      35 +  }                                                            
+      36 
+      37    const id = customer._id.toString();
+      38    const token = signAccessToken({ sub: id, role: customer.role
+          });
+  ⎿  (timeout 5m)
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The identical rerun passed 71/71 after the earlier run had 5 failures, so the
+  suite looks flaky. I'll run it a few more times and save the output to see
+  what fails. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Four reruns all passed 71/71, so I couldn't reproduce the failure, and I
+  didn't save the failing run's output. I suspect a timeout while the in-memory
+  MongoDB starts, and from now on I'll save every suite run's output and stop to
+  show it if the failure returns. Committing AC2 green next. · summary
+  Ran 1 shell command (ctrl+o to expand)
+
+● I'm merging the two login functions into one private helper, since Mongoose's
+  trim and lowercase already cover both roles' email handling. · summary
+
+● Bash(cd /c/Users/tarum/projects/AutoTrack/backend && cat >
+      src/services/authService.js <<'EOF'
+      import bcrypt from 'bcrypt';…)
+  ⎿  Test Suites: 7 passed, 7 total
+     Tests:       71 passed, 71 total
+  ⎿  Updated backend\src\services\authService.js +41 -44
+       1 -import bcrypt from 'bcrypt';                                   
+       2 -import { Customer } from '../models/Customer.js';              
+       3 -import { Mechanic } from '../models/Mechanic.js';              
+       4 -import { AppError } from '../utils/AppError.js';               
+       5 -import { signAccessToken } from '../utils/jwt.js';             
+       6 -                                                               
+       7 -// One message for unknown email and wrong password, so respons
+         -es don't reveal which emails exist.                            
+       8 -const INVALID_CREDENTIALS = 'Invalid email or password';       
+       9 -                                                               
+      10 -export async function loginMechanic({ email, password }) {     
+      11 -  const mechanic = await Mechanic.findOne({ email: email.trim()
+         -.toLowerCase() }).select(                                      
+      12 -    '+passwordHash',                                           
+      13 -  );                                                           
+      14 -                                                               
+      15 -  const passwordMatches = mechanic && (await bcrypt.compare(pas
+         -sword, mechanic.passwordHash));                                
+      16 -  if (!passwordMatches) {                                      
+      17 -    throw new AppError(INVALID_CREDENTIALS, 401);              
+      18 -  }                                                            
+      19 -                                                               
+      20 -  const id = mechanic._id.toString();                          
+      21 -  const token = signAccessToken({ sub: id, role: mechanic.role 
+         -});                                                            
+      22 -                                                               
+      23 -  return {                                                     
+      24 -    token,                                                     
+      25 -    mechanic: { id, name: mechanic.name, position: mechanic.pos
+         -ition },                                                       
+      26 -  };                                                           
+      27 -}                                                              
+      28 -                                                               
+      29 -export async function loginCustomer({ email, password }) {     
+      30 -  const customer = await Customer.findOne({ email }).select('+p
+         -asswordHash');                                                 
+      31 -                                                               
+      32 -  const passwordMatches = customer && (await bcrypt.compare(pas
+         -sword, customer.passwordHash));                                
+      33 -  if (!passwordMatches) {                                      
+      34 -    throw new AppError(INVALID_CREDENTIALS, 401);              
+      35 -  }                                                            
+      36 -                                                               
+      37 -  const id = customer._id.toString();                          
+      38 -  const token = signAccessToken({ sub: id, role: customer.role 
+         -});                                                            
+      39 -                                                               
+      40 -  return {                                                     
+     … +45 lines (ctrl+o to expand)
+  ⎿  (timeout 5m)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● AC3, red. Malformed input and operator injection:
+
+● Bash(cd /c/Users/tarum/projects/AutoTrack/backend && python - <<'EOF'
+      p='tests/integration/customerLogin.test.js'…)
+  ⎿  fmt-ok
+         Expected: 400
+         Received: 500
+     … +9 lines (ctrl+o to expand)
+  ⎿  Updated backend\tests\integration\customerLogin.test.js +23
+      63      expect(res.status).toBe(401);
+      64      expect(res.body).toEqual(INVALID_CREDENTIALS_BODY);
+      65    });
+      66 +                                                               
+      67 +  it.each([                                                    
+      68 +    ['missing email', { password: 'whatever' }],               
+      69 +    ['missing password', { email: 'customer@autotrack.test' }],
+      70 +    ['empty body', {}],                                        
+      71 +    ['non-string password', { email: 'customer@autotrack.test',
+         + password: 12345 }],                                           
+      72 +  ])('returns 400 for %s', async (_label, body) => {           
+      73 +    const res = await request(app).post(LOGIN_PATH).send(body);
+      74 +                                                               
+      75 +    expect(res.status).toBe(400);                              
+      76 +    expect(res.body.token).toBeUndefined();                    
+      77 +  });                                                          
+      78 +                                                               
+      79 +  it('rejects a MongoDB operator in the email field with 400', 
+         +async () => {                                                  
+      80 +    await createCustomer({ password: CUSTOMER_PASSWORD });     
+      81 +                                                               
+      82 +    const res = await request(app)                             
+      83 +      .post(LOGIN_PATH)                                        
+      84 +      .send({ email: { $ne: null }, password: CUSTOMER_PASSWORD
+         + });                                                           
+      85 +                                                               
+      86 +    expect(res.status).toBe(400);                              
+      87 +    expect(res.body.token).toBeUndefined();                    
+      88 +  });                                                          
+      89  });
+  ⎿  (timeout 3m)
+
+● All five checks fail because the input isn't validated yet, so missing fields
+  return a 500 and some cases a 401, and the $ne: null payload never got a
+  token. I'm committing these red tests now. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● AC3, green. Validate with the existing requireStrings helper, as mechanic
+  login does:
+
+● Bash(cd /c/Users/tarum/projects/AutoTrack/backend && python - <<'EOF'
+      p='src/controllers/authController.js'…)
+  ⎿  import { loginCustomer, loginMechanic } from '../services/authService.
+     js';
+     import { requireStrings } from '../utils/validate.js';
+     … +14 lines (ctrl+o to expand)
+  ⎿  Updated backend\src\controllers\authController.js +2 -1
+       8  }
+       9 
+      10  export async function customerLogin(req, res) {
+      11 -  const result = await loginCustomer(req.body);                
+      11 +  const credentials = requireStrings(req.body, ['email', 'passw
+         +ord']);                                                        
+      12 +  const result = await loginCustomer(credentials);             
+      13    res.json(result);
+      14  }
+  ⎿  (timeout 5m)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● AC3 needs no refactor, since the two controllers now share a short shape. For
+  AC4 I expect the role-separation tests to pass on the first run, and I'll
+  write and run them to confirm before committing them as plain tests. · summary
+
+● Bash(cd /c/Users/tarum/projects/AutoTrack/backend && python - <<'EOF'
+      p='tests/integration/customerLogin.test.js'…)
+  ⎿  fmt-ok
+     Test Suites: 7 passed, 7 total
+     Tests:       79 passed, 79 total
+  ⎿  Updated backend\tests\integration\customerLogin.test.js +44 -1
+      1  import request from 'supertest';
+      2  import { createApp } from '../../src/app.js';
+      3  import { connectTestDb, clearTestDb, closeTestDb } from '../help
+         ers/testDb.js';
+      4 -import { createCustomer } from '../helpers/fixtures.js';        
+      4 +import { createCustomer, createMechanic, mechanicCredentials } f
+        +rom '../helpers/fixtures.js';                                   
+      5 
+      6  const LOGIN_PATH = '/api/auth/customer/login';
+      7  const CUSTOMER_PASSWORD = 'customer-password';
+     ...
+       87      expect(res.body.token).toBeUndefined();
+       88    });
+       89  });
+       90 +                                                              
+       91 +describe('customer and mechanic logins stay separate', () => {
+       92 +  it('rejects mechanic credentials on the customer login with 
+          +401', async () => {                                           
+       93 +    await createMechanic();                                   
+       94 +                                                              
+       95 +    const res = await request(app).post(LOGIN_PATH).send(mecha
+          +nicCredentials);                                              
+       96 +                                                              
+       97 +    expect(res.status).toBe(401);                             
+       98 +    expect(res.body).toEqual(INVALID_CREDENTIALS_BODY);       
+       99 +  });                                                         
+      100 +                                                              
+      101 +  it('rejects customer credentials on the mechanic login with 
+          +401', async () => {                                           
+      102 +    const customer = await createCustomer({ password: CUSTOMER
+          +_PASSWORD });                                                 
+      103 +                                                              
+      104 +    const res = await request(app)                            
+      105 +      .post('/api/auth/mechanic/login')                       
+      106 +      .send({ email: customer.email, password: CUSTOMER_PASSWO
+          +RD });                                                        
+      107 +                                                              
+      108 +    expect(res.status).toBe(401);                             
+      109 +    expect(res.body).toEqual(INVALID_CREDENTIALS_BODY);       
+      110 +  });                                                         
+      111 +                                                              
+      112 +  it('gives a customer session no access to mechanic-only endp
+          +oints', async () => {                                         
+      113 +    const customer = await createCustomer({ password: CUSTOMER
+          +_PASSWORD });                                                 
+      114 +    const login = await request(app)                          
+      115 +      .post(LOGIN_PATH)                                       
+      116 +      .send({ email: customer.email, password: CUSTOMER_PASSWO
+          +RD });                                                        
+      117 +                                                              
+      118 +    const res = await request(app)                            
+     … +14 lines (ctrl+o to expand)
+  ⎿  (timeout 5m)
+
+● All three tests pass on the first run, so I'll temporarily break the code to
+  confirm they can actually fail, then restore it with git checkout. · summary
+
+● Bash(sed -i "s/authenticate(Customer, credentials)/authenticate(Mechanic,
+      credentials)/" src/services/authService.js && sed -i
+      "s/requireRole('mechanic')/requireRole…)
+  ⎿  warning: in the working copy of 'backend/src/routes/vehicleRoutes.js',
+      LF will be replaced by CRLF the next time Git touches it
+     warning: in the working copy of 'backend/src/services/authService.js',
+     … +14 lines (ctrl+o to expand)
+  ⎿  Updated backend\src\services\authService.js +41 -41
+  ⎿  (a git step in this command can move the working tree, so these may be
+     its changes, not edits) (ctrl+o to expand)
+  ⎿  (timeout 3m)
+
+● The mechanic-credentials test caught the first mutation, returning 200 instead
+  of 401, while the 403 test failed only because the customer login broke
+  first. Next I'll rerun the route mutation by itself. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● With the guard loosened, a customer token wrongly created a vehicle (201), so
+  I've restored the source. I'm running one last check on the
+  customer-credentials test before committing. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All three AC4 tests now fail under mutation, so none pass vacuously. AC5's
+  guard tests check that anonymous requests are rejected and no customer is
+  created, without pinning /api/customers to 404. · summary
+
+● Bash(cd /c/Users/tarum/projects/AutoTrack/backend && python - <<'EOF'
+      p='tests/integration/customerLogin.test.js'…)
+  ⎿  Test Suites: 7 passed, 7 total
+     Tests:       81 passed, 81 total
+  ⎿  Updated backend\tests\integration\customerLogin.test.js +23
+      1  import request from 'supertest';
+      2 +import mongoose from 'mongoose';                                
+      3  import { createApp } from '../../src/app.js';
+      4  import { connectTestDb, clearTestDb, closeTestDb } from '../help
+         ers/testDb.js';
+      5  import { createCustomer, createMechanic, mechanicCredentials } f
+         rom '../helpers/fixtures.js';
+     ...
+      131      expect(res.status).toBe(403);
+      132    });
+      133  });
+      134 +                                                              
+      135 +describe('customer self-registration', () => {                
+      136 +  const signup = {                                            
+      137 +    name: 'Self Signup',                                      
+      138 +    email: 'self.signup@autotrack.test',                      
+      139 +    password: 'my-own-password',                              
+      140 +  };                                                          
+      141 +                                                              
+      142 +  it.each([['/api/auth/customer/register'], ['/api/customers']
+          +])(                                                           
+      143 +    'an anonymous POST to %s is rejected and creates no custom
+          +er',                                                          
+      144 +    async (path) => {                                         
+      145 +      const res = await request(app).post(path).send(signup); 
+      146 +                                                              
+      147 +      expect(res.status).toBeGreaterThanOrEqual(400);         
+      148 +      expect(res.status).toBeLessThan(500);                   
+      149 +      const created = await mongoose.connection               
+      150 +        .collection('customers')                              
+      151 +        .countDocuments({ email: signup.email });             
+      152 +      expect(created).toBe(0);                                
+      153 +    },                                                        
+      154 +  );                                                          
+      155 +});                                                           
+  ⎿  (timeout 5m)
+
+● Mutation check: temporarily add a public route that registers customers.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Phase 4: verify. Final suite run with coverage, plus lint:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Everything is green. I'll write the plan file and session log in the format of
+  the existing US-04 docs.
+
+  Read 1 file (ctrl+o to expand)
+
+● Write(docs\plans\us02-customer-login.md)
+  ⎿  Wrote 54 lines to docs\plans\us02-customer-login.md
+      1 # US-02 Customer Login: exploration summary and plan
+      2 
+      3 ## Context
+      4 
+      5 US-02: a customer submits credentials for an account a mechanic c
+        reated; valid ones give an
+      6 authenticated customer session, invalid ones don't, and customers
+         cannot create their own
+      7 accounts. PRD §8 endpoint: `POST /api/auth/customer/login` (publi
+        c).
+     … +47 lines (ctrl+o to expand)
+
+● Write(docs\sessions\2026-12-06-us02-customer-login.md)
+  ⎿  Wrote 58 lines to docs\sessions\2026-12-06-us02-customer-login.md
+       1 # 2026-12-06: US-02 Customer login
+       2 
+       3 ## Goal
+       4 
+       5 Implement US-02 (customer login for mechanic-created accounts, n
+         o self-registration) on the
+       6 backend, using the `/add-feature` skill: Explore, Plan, TDD (red
+         -green-refactor), Verify.
+       7 
+       8 ## Prompts used
+     … +50 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Customers can now log in at POST /api/auth/customer/login, and all five
+  acceptance criteria pass. The final run passed 81/81 backend tests (up from
+  63), lint is clean, and authService.js has 100% coverage. The work is
+  committed on feature/us02-customer-login and not pushed.
+
+  ┌─────┬────────────────────────────────────────────────────┬──────────────┐
+  │  #  │                     Criterion                      │ How it was   │
+  │     │                                                    │    built     │
+  ├─────┼────────────────────────────────────────────────────┼──────────────┤
+  │     │ Valid credentials return a token carrying the      │              │
+  │ 1   │ customer's id and customer role, plus { id, name   │ red → green  │
+  │     │ }, never the password hash                         │              │
+  ├─────┼────────────────────────────────────────────────────┼──────────────┤
+  │ 2   │ Wrong password and unknown email get the same 401  │ red → green  │
+  │     │                                                    │ → refactor   │
+  ├─────┼────────────────────────────────────────────────────┼──────────────┤
+  │ 3   │ Missing or non-string fields and $ne injection get │ red → green  │
+  │     │  400                                               │              │
+  ├─────┼────────────────────────────────────────────────────┼──────────────┤
+  │     │ Mechanic and customer logins don't accept each     │ tests only,  │
+  │ 4   │ other's credentials; a customer token gets 403 on  │ no new code  │
+  │     │ a mechanic-only endpoint                           │              │
+  ├─────┼────────────────────────────────────────────────────┼──────────────┤
+  │ 5   │ Anonymous POSTs to /customer/register and          │ tests only,  │
+  │     │ /api/customers are rejected and create no customer │ no new code  │
+  └─────┴────────────────────────────────────────────────────┴──────────────┘
+
+  How the per-criterion cycles worked:
+  - Criteria 1–3: the first green was deliberately minimal, with no password
+    check or validation, so criteria 2 and 3 each started from a real failing
+    test. That interim state exists only in two commits on this branch.
+  - Criteria 4 and 5: their tests passed on the first run because the behavior
+    already existed. I committed them as plain test: commits rather than fake
+    red ones. To show they aren't passing by accident, each one failed when I
+    briefly broke the code it guards, and I restored the code afterwards:
+    - pointing customer login at the mechanics collection, and the reverse
+    - letting customers through the role guard on vehicles
+    - adding a public register route
+  - Refactor: the two login functions now share one private authenticate()
+    helper.
+  - Criterion 5: the tests don't expect a 404 for /api/customers, so they will
+    still hold once US-03 adds that route.
+
+  Commits (10): three red → green pairs, one refactor, two test-only commits,
+  and one docs commit. That docs commit adds docs/plans/us02-customer-login.md
+  and docs/sessions/2026-12-06-us02-customer-login.md.
+
+  Issues to know about:
+  - Flaky run: one full run showed 5 failures in 2 suites and then didn't happen
+    again in about 10 later runs. I didn't save that run's output, so I can't
+    confirm the cause. It's probably the known slow startup of the in-memory
+    MongoDB, which the 30 s timeout added during US-04 doesn't fully fix. I
+    saved the output of every later run, and none failed.
+  - Red-commit side effect: at the first red commit, the whole
+    authService.test.js file fails to load, so the existing mechanic unit tests
+    in it can't run at that one commit. It's normal for an ESM import of a
+    function that doesn't exist yet.
+  - Prettier on Windows: Prettier still flags every file because Git checks them
+    out with Windows line endings. I checked formatting with --end-of-line auto
+    instead. The .gitattributes fix is still deferred from US-04.
+
+  Follow-ups: the frontend customer login page, and US-03 (customer account
+  creation), which still needs an answer to the PRD's open question about how a
+  new customer gets a password.
+
+✻ Baked for 17m 33s · done 11:08 AM
+※ recap: Customer login (US-02) is finished and committed on feature/us02-customer-login, with all 81 backend tests passing and nothing pushed. Next, review the branch, then push it and open a pull request when you're ready.

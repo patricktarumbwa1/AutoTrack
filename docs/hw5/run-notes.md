@@ -18,16 +18,6 @@ Before testing: Claude Code flagged that the description mentions 'estimates' bu
 
 \## Run 1: /add-feature US-04 (Manage vehicles)
 
-\-
-
-
-
-\## Run 2: /add-feature US-02 (Customer login)
-
-\-
-
-
-
 \- Worked well: explored first, ran baseline tests, wrote 5 acceptance criteria, included the customer-access rule, and stopped for plan approval.
 
 \- Worked well: stopped and reported when an unrelated flaky test appeared, as the constraints say. A timeout fix went in its own commit.
@@ -40,5 +30,31 @@ Before testing: Claude Code flagged that the description mentions 'estimates' bu
 
 \- Problem: I ran /export too early. v2 could end by reminding the user to export.
 
-\- Result: 5/5 criteria done, all tests passing, about 12 commits on branch feature/us04-vehicles.s
+\- Result: 5/5 criteria done, all tests passing, about 12 commits on branch feature/us04-vehicles.
+
+
+
+
+
+\## Run 2: /add-feature US-02 (Customer login)
+
+\- Worked well: explored first, ran baseline tests (63/63), wrote 5 acceptance criteria, and stopped for plan approval.
+
+\- Worked well: checked PRD section 12 open questions on its own and confirmed none blocked this story.
+
+\- Problem: asked for a GitHub issue number again. This happens every run, so v2 should say to skip it if none exists.
+
+\- Problem: the plan bundled all tests into one red commit and one green commit, even though v1 says to repeat per criterion. I had to correct it manually. v2 should make the per-criterion rule more prominent and require the plan to list the commits for each criterion.
+
+\- Interesting: for criteria 4 and 5, the tests passed immediately because the behavior already existed. Claude didn't fake a red commit; it temporarily broke the code to prove the tests catch failures. v2 should describe this as the official way to handle already-passing tests.
+
+\- Problem: the flaky in-memory MongoDB startup appeared again, even with the 30s timeout.
+
+\- Result: 5/5 criteria done, 81/81 tests passing, 10 commits on branch feature/us02-customer-login.
+
+
+
+
+
+
 
