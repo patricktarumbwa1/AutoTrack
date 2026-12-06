@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
 import { connectTestDb, clearTestDb, closeTestDb } from '../helpers/testDb.js';
-import { createCustomer } from '../helpers/fixtures.js';
+import { createCustomer, createMechanic, mechanicCredentials } from '../helpers/fixtures.js';
 
 const LOGIN_PATH = '/api/auth/customer/login';
 const CUSTOMER_PASSWORD = 'customer-password';
@@ -85,5 +85,48 @@ describe('POST /api/auth/customer/login', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.token).toBeUndefined();
+  });
+});
+
+describe('customer and mechanic logins stay separate', () => {
+  it('rejects mechanic credentials on the customer login with 401', async () => {
+    await createMechanic();
+
+    const res = await request(app).post(LOGIN_PATH).send(mechanicCredentials);
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual(INVALID_CREDENTIALS_BODY);
+  });
+
+  it('rejects customer credentials on the mechanic login with 401', async () => {
+    const customer = await createCustomer({ password: CUSTOMER_PASSWORD });
+
+    const res = await request(app)
+      .post('/api/auth/mechanic/login')
+      .send({ email: customer.email, password: CUSTOMER_PASSWORD });
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual(INVALID_CREDENTIALS_BODY);
+  });
+
+  it('gives a customer session no access to mechanic-only endpoints', async () => {
+    const customer = await createCustomer({ password: CUSTOMER_PASSWORD });
+    const login = await request(app)
+      .post(LOGIN_PATH)
+      .send({ email: customer.email, password: CUSTOMER_PASSWORD });
+
+    const res = await request(app)
+      .post('/api/vehicles')
+      .set('Authorization', `Bearer ${login.body.token}`)
+      .send({
+        make: 'Honda',
+        model: 'Civic',
+        color: 'Silver',
+        state: 'MA',
+        licensePlate: '7XYZ123',
+        owner: customer._id.toString(),
+      });
+
+    expect(res.status).toBe(403);
   });
 });
