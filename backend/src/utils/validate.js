@@ -14,3 +14,24 @@ export function requireStrings(body, fields) {
   }
   return result;
 }
+
+// Rejects any key outside the allow-list, which also blocks `$`-prefixed operator keys.
+export function rejectUnknownKeys(body, allowed) {
+  const source = body !== null && typeof body === 'object' ? body : {};
+  for (const key of Object.keys(source)) {
+    if (!allowed.includes(key)) {
+      throw new AppError(`Unknown field: ${key}`, 400);
+    }
+  }
+}
+
+// Returns the named fields that are present, each guaranteed to be a non-empty string.
+// At least one field must be present.
+export function optionalStrings(body, fields) {
+  const source = body !== null && typeof body === 'object' ? body : {};
+  const present = fields.filter((field) => source[field] !== undefined);
+  if (present.length === 0) {
+    throw new AppError(`At least one of ${fields.join(', ')} is required`, 400);
+  }
+  return requireStrings(source, present);
+}
