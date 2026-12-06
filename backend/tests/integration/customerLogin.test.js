@@ -63,4 +63,27 @@ describe('POST /api/auth/customer/login', () => {
     expect(res.status).toBe(401);
     expect(res.body).toEqual(INVALID_CREDENTIALS_BODY);
   });
+
+  it.each([
+    ['missing email', { password: 'whatever' }],
+    ['missing password', { email: 'customer@autotrack.test' }],
+    ['empty body', {}],
+    ['non-string password', { email: 'customer@autotrack.test', password: 12345 }],
+  ])('returns 400 for %s', async (_label, body) => {
+    const res = await request(app).post(LOGIN_PATH).send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.token).toBeUndefined();
+  });
+
+  it('rejects a MongoDB operator in the email field with 400', async () => {
+    await createCustomer({ password: CUSTOMER_PASSWORD });
+
+    const res = await request(app)
+      .post(LOGIN_PATH)
+      .send({ email: { $ne: null }, password: CUSTOMER_PASSWORD });
+
+    expect(res.status).toBe(400);
+    expect(res.body.token).toBeUndefined();
+  });
 });
