@@ -138,3 +138,80 @@ describe('PATCH /api/vehicles/:vehicleId', () => {
     expect(res.body).toEqual({ error: { message: 'Vehicle not found' } });
   });
 });
+
+describe('vehicle input validation', () => {
+  const vehiclePath = (id) => `${VEHICLES_PATH}/${id}`;
+
+  describe('POST /api/vehicles', () => {
+    it.each([
+      ['a missing make', { make: undefined }],
+      ['an empty color', { color: '  ' }],
+      ['a non-string license plate', { licensePlate: 12345 }],
+      ['an unknown state code', { state: 'ZZ' }],
+      ['a full state name', { state: 'Massachusetts' }],
+      ['a malformed owner id', { owner: 'not-an-id' }],
+      ['an operator object as owner', { owner: { $ne: null } }],
+      ['an unknown field', { vin: '1HGCM82633A004352' }],
+      ['a $-prefixed key', { $where: 'true' }],
+    ])('returns 400 and stores nothing for %s', async (_label, overrides) => {
+      const customer = await createCustomer();
+
+      const res = await request(app)
+        .post(VEHICLES_PATH)
+        .set(bearer(mechanicToken))
+        .send(vehicleInput(customer._id, overrides));
+
+      expect(res.status).toBe(400);
+      expect(await collection('vehicles').countDocuments()).toBe(0);
+    });
+
+    it('returns 400 when the owner is not an existing customer', async () => {
+      const res = await request(app)
+        .post(VEHICLES_PATH)
+        .set(bearer(mechanicToken))
+        .send(vehicleInput(new mongoose.Types.ObjectId()));
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: { message: 'Owner must be an existing customer' } });
+      expect(await collection('vehicles').countDocuments()).toBe(0);
+    });
+
+    it('returns 400 when the owner id belongs to a mechanic, not a customer', async () => {
+      const mechanic = await collection('mechanics').findOne({});
+
+      const res = await request(app)
+        .post(VEHICLES_PATH)
+        .set(bearer(mechanicToken))
+        .send(vehicleInput(mechanic._id));
+
+      expect(res.status).toBe(400);
+      expect(await collection('vehicles').countDocuments()).toBe(0);
+    });
+  });
+
+  describe('PATCH /api/vehicles/:vehicleId', () => {
+    it.each([
+      ['an empty body', {}],
+      ['an empty make', { make: '' }],
+      ['a non-string color', { color: ['Red'] }],
+      ['an unknown state code', { state: 'XX' }],
+      ['a malformed owner id', { owner: 'not-an-id' }],
+      ['an operator object as owner', { owner: { $ne: null } }],
+      ['an owner that is not an existing customer', { owner: '64b000000000000000000000' }],
+      ['an unknown field', { mileage: '120000' }],
+      ['a $-prefixed key', { $set: { color: 'Red' } }],
+    ])('returns 400 and leaves the vehicle unchanged for %s', async (_label, body) => {
+      const customer = await createCustomer();
+      const vehicle = await createVehicle(customer);
+
+      const res = await request(app)
+        .patch(vehiclePath(vehicle._id))
+        .set(bearer(mechanicToken))
+        .send(body);
+
+      expect(res.status).toBe(400);
+      const stored = await collection('vehicles').findOne({ _id: vehicle._id });
+      expect(stored).toEqual(vehicle);
+    });
+  });
+});
