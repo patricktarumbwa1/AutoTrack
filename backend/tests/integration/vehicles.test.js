@@ -7,6 +7,7 @@ import { connectTestDb, clearTestDb, closeTestDb } from '../helpers/testDb.js';
 import { createMechanic, createCustomer, createVehicle, tokenFor } from '../helpers/fixtures.js';
 
 const VEHICLES_PATH = '/api/vehicles';
+const vehiclePath = (id) => `${VEHICLES_PATH}/${id}`;
 
 let app;
 let mechanicToken;
@@ -81,8 +82,6 @@ describe('POST /api/vehicles', () => {
 });
 
 describe('PATCH /api/vehicles/:vehicleId', () => {
-  const vehiclePath = (id) => `${VEHICLES_PATH}/${id}`;
-
   it('updates the given fields and returns 200 with the vehicle', async () => {
     const customer = await createCustomer();
     const vehicle = await createVehicle(customer);
@@ -142,8 +141,6 @@ describe('PATCH /api/vehicles/:vehicleId', () => {
 });
 
 describe('vehicle input validation', () => {
-  const vehiclePath = (id) => `${VEHICLES_PATH}/${id}`;
-
   describe('POST /api/vehicles', () => {
     it.each([
       ['a missing make', { make: undefined }],
@@ -219,7 +216,6 @@ describe('vehicle input validation', () => {
 });
 
 describe('unique state and license plate', () => {
-  const vehiclePath = (id) => `${VEHICLES_PATH}/${id}`;
   const DUPLICATE_BODY = {
     error: { message: 'A vehicle with this state and license plate already exists' },
   };
@@ -303,7 +299,6 @@ describe('unique state and license plate', () => {
 });
 
 describe('vehicle endpoint access control', () => {
-  const vehiclePath = (id) => `${VEHICLES_PATH}/${id}`;
   const signWith = (secret, options) =>
     jwt.sign({ role: 'mechanic' }, secret, { subject: 'someone', ...options });
 
