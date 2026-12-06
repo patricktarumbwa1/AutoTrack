@@ -1,5 +1,6 @@
 import request from 'supertest';
 import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
 import { createApp } from '../../src/app.js';
 import { Vehicle } from '../../src/models/Vehicle.js';
 import { connectTestDb, clearTestDb, closeTestDb } from '../helpers/testDb.js';
@@ -298,5 +299,115 @@ describe('unique state and license plate', () => {
     await expect(collection('vehicles').insertOne({ ...doc, owner })).rejects.toMatchObject({
       code: 11000,
     });
+  });
+});
+
+describe('vehicle endpoint access control', () => {
+  const vehiclePath = (id) => `${VEHICLES_PATH}/${id}`;
+  const signWith = (secret, options) =>
+    jwt.sign({ role: 'mechanic' }, secret, { subject: 'someone', ...options });
+
+  const badAuthHeaders = [
+    ['no Authorization header', undefined],
+    ['a malformed token', 'Bearer not.a.jwt'],
+    ['a token signed with the wrong secret', `Bearer ${signWith('wrong-secret')}`],
+    ['an expired token', `Bearer ${signWith(process.env.JWT_SECRET, { expiresIn: -10 })}`],
+    ['a non-Bearer scheme', 'Basic YWxleDpwYXNz'],
+  ];
+
+  async function snapshot() {
+    return {
+      vehicles: await collection('vehicles').find().toArray(),
+      customers: await collection('customers').find().toArray(),
+    };
+  }
+
+  describe.each(badAuthHeaders)('with %s', (_label, header) => {
+    const withHeader = (req) => (header ? req.set('Authorization', header) : req);
+
+    it('POST returns 401 and stores nothing', async () => {
+      const customer = await createCustomer();
+
+      const res = await withHeader(request(app).post(VEHICLES_PATH)).send(
+        vehicleInput(customer._id),
+      );
+
+      expect(res.status).toBe(401);
+      expect(res.body.vehicle).toBeUndefined();
+      expect(await collection('vehicles').countDocuments()).toBe(0);
+    });
+
+    it('PATCH returns 401 and changes nothing', async () => {
+      const customer = await createCustomer();
+      const vehicle = await createVehicle(customer);
+      const before = await snapshot();
+
+      const res = await withHeader(request(app).patch(vehiclePath(vehicle._id))).send({
+        color: 'Red',
+      });
+
+      expect(res.status).toBe(401);
+      expect(res.body.vehicle).toBeUndefined();
+      expect(await snapshot()).toEqual(before);
+    });
+  });
+
+  describe('as a customer (read-only)', () => {
+    it('POST returns 403, even for a vehicle on their own account', async () => {
+      const customer = await createCustomer();
+
+      const res = await request(app)
+        .post(VEHICLES_PATH)
+        .set(bearer(tokenFor('customer', customer._id)))
+        .send(vehicleInput(customer._id));
+
+      expect(res.status).toBe(403);
+      expect(res.body.vehicle).toBeUndefined();
+      expect(await collection('vehicles').countDocuments()).toBe(0);
+    });
+
+    it('PATCH returns 403 for their own vehicle and changes nothing', async () => {
+      const customer = await createCustomer();
+      const vehicle = await createVehicle(customer);
+      const before = await snapshot();
+
+      const res = await request(app)
+        .patch(vehiclePath(vehicle._id))
+        .set(bearer(tokenFor('customer', customer._id)))
+        .send({ color: 'Red' });
+
+      expect(res.status).toBe(403);
+      expect(res.body.vehicle).toBeUndefined();
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it("cannot relink another customer's vehicle to themselves or see its data", async () => {
+      const attacker = await createCustomer();
+      const victim = await createCustomer();
+      const victimVehicle = await createVehicle(victim, { licensePlate: 'VICTIM1' });
+      const before = await snapshot();
+
+      const res = await request(app)
+        .patch(vehiclePath(victimVehicle._id))
+        .set(bearer(tokenFor('customer', attacker._id)))
+        .send({ owner: attacker._id.toString() });
+
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toContain('VICTIM1');
+      expect(JSON.stringify(res.body)).not.toContain(victim._id.toString());
+      expect(await snapshot()).toEqual(before);
+    });
+  });
+
+  it('returns 403 for a token with an unrecognized role', async () => {
+    const customer = await createCustomer();
+
+    const res = await request(app)
+      .post(VEHICLES_PATH)
+      .set(bearer(tokenFor('admin', customer._id)))
+      .send(vehicleInput(customer._id));
+
+    expect(res.status).toBe(403);
+    expect(await collection('vehicles').countDocuments()).toBe(0);
   });
 });
