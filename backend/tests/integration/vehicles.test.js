@@ -1,6 +1,7 @@
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { createApp } from '../../src/app.js';
+import { Vehicle } from '../../src/models/Vehicle.js';
 import { connectTestDb, clearTestDb, closeTestDb } from '../helpers/testDb.js';
 import { createMechanic, createCustomer, createVehicle, tokenFor } from '../helpers/fixtures.js';
 
@@ -212,6 +213,90 @@ describe('vehicle input validation', () => {
       expect(res.status).toBe(400);
       const stored = await collection('vehicles').findOne({ _id: vehicle._id });
       expect(stored).toEqual(vehicle);
+    });
+  });
+});
+
+describe('unique state and license plate', () => {
+  const vehiclePath = (id) => `${VEHICLES_PATH}/${id}`;
+  const DUPLICATE_BODY = {
+    error: { message: 'A vehicle with this state and license plate already exists' },
+  };
+
+  it('returns 409 when creating a vehicle with an existing state and plate', async () => {
+    const customer = await createCustomer();
+    await createVehicle(customer, { state: 'NY', licensePlate: 'KLM4455' });
+
+    const res = await request(app)
+      .post(VEHICLES_PATH)
+      .set(bearer(mechanicToken))
+      .send(vehicleInput(customer._id, { state: 'NY', licensePlate: 'KLM4455' }));
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual(DUPLICATE_BODY);
+    expect(await collection('vehicles').countDocuments()).toBe(1);
+  });
+
+  it('treats a plate that differs only in case or spacing as a duplicate', async () => {
+    const customer = await createCustomer();
+    await createVehicle(customer, { state: 'NY', licensePlate: 'KLM4455' });
+
+    const res = await request(app)
+      .post(VEHICLES_PATH)
+      .set(bearer(mechanicToken))
+      .send(vehicleInput(customer._id, { state: ' ny', licensePlate: 'klm4455 ' }));
+
+    expect(res.status).toBe(409);
+  });
+
+  it('allows the same plate in a different state', async () => {
+    const customer = await createCustomer();
+    await createVehicle(customer, { state: 'NY', licensePlate: 'KLM4455' });
+
+    const res = await request(app)
+      .post(VEHICLES_PATH)
+      .set(bearer(mechanicToken))
+      .send(vehicleInput(customer._id, { state: 'NJ', licensePlate: 'KLM4455' }));
+
+    expect(res.status).toBe(201);
+  });
+
+  it("returns 409 when editing a vehicle to another vehicle's state and plate", async () => {
+    const customer = await createCustomer();
+    await createVehicle(customer, { state: 'NY', licensePlate: 'KLM4455' });
+    const other = await createVehicle(customer, { state: 'NY', licensePlate: 'OTHER1' });
+
+    const res = await request(app)
+      .patch(vehiclePath(other._id))
+      .set(bearer(mechanicToken))
+      .send({ licensePlate: 'klm4455' });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual(DUPLICATE_BODY);
+    const stored = await collection('vehicles').findOne({ _id: other._id });
+    expect(stored.licensePlate).toBe('OTHER1');
+  });
+
+  it('allows saving a vehicle with its own unchanged state and plate', async () => {
+    const customer = await createCustomer();
+    const vehicle = await createVehicle(customer, { state: 'NY', licensePlate: 'KLM4455' });
+
+    const res = await request(app)
+      .patch(vehiclePath(vehicle._id))
+      .set(bearer(mechanicToken))
+      .send({ state: 'NY', licensePlate: 'KLM4455', color: 'Green' });
+
+    expect(res.status).toBe(200);
+  });
+
+  it('enforces uniqueness in the database, not only in the service', async () => {
+    await Vehicle.init();
+    const doc = { make: 'A', model: 'B', color: 'C', state: 'TX', licensePlate: 'DUP1' };
+    const owner = new mongoose.Types.ObjectId();
+    await collection('vehicles').insertOne({ ...doc, owner });
+
+    await expect(collection('vehicles').insertOne({ ...doc, owner })).rejects.toMatchObject({
+      code: 11000,
     });
   });
 });
