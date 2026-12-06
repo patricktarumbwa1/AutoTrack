@@ -4,6 +4,9 @@ import { Vehicle } from '../models/Vehicle.js';
 import { AppError } from '../utils/AppError.js';
 import { US_STATE_CODES } from '../utils/usStates.js';
 
+const DUPLICATE_VEHICLE = 'A vehicle with this state and license plate already exists';
+const DUPLICATE_KEY_CODE = 11000;
+
 function toVehicleDto(vehicle) {
   return {
     id: vehicle._id.toString(),
@@ -30,9 +33,31 @@ async function assertValidFields({ state, owner }) {
   }
 }
 
+// Saves the vehicle if no other vehicle has its (already normalized) state and plate.
+async function saveUnique(vehicle) {
+  const existing = await Vehicle.findOne({
+    state: vehicle.state,
+    licensePlate: vehicle.licensePlate,
+  }).select('_id');
+  if (existing && !existing._id.equals(vehicle._id)) {
+    throw new AppError(DUPLICATE_VEHICLE, 409);
+  }
+
+  try {
+    await vehicle.save();
+  } catch (err) {
+    // A concurrent request can still win the race; the unique index catches it.
+    if (err.code === DUPLICATE_KEY_CODE) {
+      throw new AppError(DUPLICATE_VEHICLE, 409);
+    }
+    throw err;
+  }
+}
+
 export async function createVehicle(fields) {
   await assertValidFields(fields);
-  const vehicle = await Vehicle.create(fields);
+  const vehicle = new Vehicle(fields);
+  await saveUnique(vehicle);
   await Customer.updateOne({ _id: vehicle.owner }, { $addToSet: { vehicles: vehicle._id } });
   return toVehicleDto(vehicle);
 }
@@ -48,7 +73,7 @@ export async function updateVehicle(vehicleId, fields) {
 
   const previousOwner = vehicle.owner;
   vehicle.set(fields);
-  await vehicle.save();
+  await saveUnique(vehicle);
 
   if (!previousOwner.equals(vehicle.owner)) {
     await Customer.updateOne({ _id: previousOwner }, { $pull: { vehicles: vehicle._id } });

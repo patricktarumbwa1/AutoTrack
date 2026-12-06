@@ -12,4 +12,7 @@ const vehicleSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+// State + plate identify a vehicle. The service checks first; this index guards against races.
+vehicleSchema.index({ state: 1, licensePlate: 1 }, { unique: true });
+
 export const Vehicle = mongoose.model('Vehicle', vehicleSchema);
