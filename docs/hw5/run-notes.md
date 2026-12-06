@@ -54,7 +54,17 @@ Before testing: Claude Code flagged that the description mentions 'estimates' bu
 
 
 
+\## Run 3 (v2 validation): /add-feature US-05 (Manage repairs)
 
+\- Purpose: check that v2's new Explore steps work on a story blocked by an open question.
 
+\- Setup check and baseline ran first: 81 backend and 1 frontend test passing.
 
+\- Found that PRD section 12 leaves the repair statuses open and stopped to ask before writing any plan or code. It offered three status options plus a custom answer.
+
+\- Did not ask for a GitHub issue number.
+
+\- I cancelled at the question because the status list is a product decision to make with my partner. No code was written.
+
+\- Result: v2's open-question check works as intended. v1 had no such step.
 
