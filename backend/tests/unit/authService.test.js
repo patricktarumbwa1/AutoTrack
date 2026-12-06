@@ -69,4 +69,20 @@ describe('authService.loginCustomer', () => {
 
     expect(result.customer).toEqual({ id: customer._id.toString(), name: customer.name });
   });
+
+  it('rejects a wrong password with a 401', async () => {
+    const customer = await createCustomer({ password });
+
+    await expect(
+      loginCustomer({ email: customer.email, password: 'wrong-password' }),
+    ).rejects.toMatchObject(INVALID_CREDENTIALS);
+  });
+
+  it('rejects an unknown email with the same 401 as a wrong password', async () => {
+    await createCustomer({ password });
+
+    await expect(loginCustomer({ email: 'nobody@autotrack.test', password })).rejects.toMatchObject(
+      INVALID_CREDENTIALS,
+    );
+  });
 });
